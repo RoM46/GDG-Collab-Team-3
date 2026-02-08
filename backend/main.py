@@ -1,7 +1,7 @@
 import jwt
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Annotated,Optional
+from typing import Annotated
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, status, Response, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -43,9 +43,9 @@ class TokenData(BaseModel):
 class User(BaseModel):
     userid: int
     username: str
-    email: Optional[str] = None
-    full_name: Optional[str] = None
-    disabled: Optional[bool] = None
+    email: str | None = None
+    full_name: str | None = None
+    disabled: bool| None = None
 
 
 class UserInDB(User):
@@ -71,13 +71,13 @@ class VoteResponse(BaseModel):
     votable_id: int
     vote_value: int
     created_at: datetime
-    updated_at: Optional[datetime]
+    updated_at: datetime | None
 
 class VoteStats(BaseModel):
     upvote_count: int
     downvote_count: int
     score: int
-    user_vote: Optional[int] = None
+    user_vote: int | None = None
 
 # =========================
 # Security setup
@@ -104,7 +104,7 @@ app.add_middleware(
 def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
 
-def get_user(db: Session, id: int) -> Optional[UserInDB]:
+def get_user(db: Session, id: int) -> UserInDB | None:
     user = db.query(UserModel).filter(UserModel.id == id).first()
     if not user:
         return None
@@ -128,7 +128,7 @@ def authenticate_user(db: Session, id: int, password: str):
     return user
 
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
+def create_access_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
     expire = (
         datetime.now(timezone.utc) + expires_delta

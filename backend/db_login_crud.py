@@ -1,7 +1,6 @@
 from sqlalchemy.orm import Session
 from models import UserModel, UserRole, Folder, File
 from passlib.context import CryptContext
-from typing import Optional
 
 # Password hashing
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
@@ -46,7 +45,7 @@ def delete_user(db: Session, username: str, password: str):
     return True
 
 # Add new user
-def create_user(db: Session, username: str, full_name: Optional[str], email: str, password: str):    
+def create_user(db: Session, username: str, full_name: str | None, email: str, password: str):    
     hashed_password = pwd_context.hash(password)
     new_user = UserModel(
         username=username, 
