@@ -25,6 +25,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 30
 COOKIE_NAME = "access_token"
 
 
+
 # Create tables on startup
 @asynccontextmanager
 async def lifespan(app: FastAPI):

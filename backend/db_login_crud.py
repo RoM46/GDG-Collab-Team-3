@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 from models import UserModel, UserRole, Folder, File
 from passlib.context import CryptContext
 
+
 # Password hashing
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
