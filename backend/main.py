@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from passlib.context import CryptContext
 from db_login_crud import get_user_id, get_user_by_id, create_user, get_users, delete_user, get_user_role
 from db_folder_crud import create_folder, validate_folder_creation, delete_folder, get_folder, rename_folder
+from db_vote_crud import get_vote, create_vote, update_vote, delete_vote, get_vote_stats, update_votable_counts, validate_votable_exists, get_user_votes
 
 load_dotenv()
 
@@ -22,6 +23,7 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM")
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 COOKIE_NAME = "access_token"
+
 
 
 # Create tables on startup
@@ -44,7 +46,7 @@ class User(BaseModel):
     username: str
     email: str | None = None
     full_name: str | None = None
-    disabled: bool | None = None
+    disabled: bool| None = None
 
 
 class UserInDB(User):
@@ -58,6 +60,25 @@ class FolderResponse(BaseModel):
     created_at : datetime
     user_id : int
 
+class VoteCreate(BaseModel):
+    votable_type: str
+    votable_id: int
+    vote_value: int
+
+class VoteResponse(BaseModel):
+    id: int
+    user_id: int
+    votable_type: str
+    votable_id: int
+    vote_value: int
+    created_at: datetime
+    updated_at: datetime | None
+
+class VoteStats(BaseModel):
+    upvote_count: int
+    downvote_count: int
+    score: int
+    user_vote: int | None = None
 
 # =========================
 # Security setup
@@ -411,3 +432,147 @@ def rename_folder_api(
         raise HTTPException(status_code=400, detail=results)
     
     return results
+
+# =========================
+# Routes for voting
+# =========================
+
+@app.post("/votes")
+def cast_vote(
+    vote_data: VoteCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Cast a vote (upvote or downvote) on a file or folder"""
+    if vote_data.vote_value not in [1, -1]:
+        raise HTTPException(
+            status_code=400, 
+            detail="vote_value must be 1 (upvote) or -1 (downvote)"
+        )
+    
+    if vote_data.votable_type not in ["file", "folder"]:
+        raise HTTPException(
+            status_code=400, 
+            detail="votable_type must be 'file' or 'folder'"
+        )
+    
+    ok, result = validate_votable_exists(
+        db, 
+        vote_data.votable_type, 
+        vote_data.votable_id,
+        current_user.userid
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail=result)
+    
+    existing_vote = get_vote(
+        db, 
+        current_user.userid, 
+        vote_data.votable_type, 
+        vote_data.votable_id
+    )
+    
+    if existing_vote:
+        if existing_vote.vote_value == vote_data.vote_value:
+            delete_vote(db, existing_vote)
+            update_votable_counts(db, vote_data.votable_type, vote_data.votable_id)
+            return {"message": "Vote removed"}
+        else:
+            updated_vote = update_vote(db, existing_vote, vote_data.vote_value)
+            update_votable_counts(db, vote_data.votable_type, vote_data.votable_id)
+            return {
+                "message": "Vote updated",
+                "vote": {
+                    "id": updated_vote.id,
+                    "vote_value": updated_vote.vote_value
+                }
+            }
+    else:
+        new_vote = create_vote(
+            db, 
+            current_user.userid,
+            vote_data.votable_type,
+            vote_data.votable_id,
+            vote_data.vote_value
+        )
+        update_votable_counts(db, vote_data.votable_type, vote_data.votable_id)
+        return {
+            "message": "Vote created",
+            "vote": {
+                "id": new_vote.id,
+                "vote_value": new_vote.vote_value
+            }
+        }
+
+
+@app.delete("/votes/{votable_type}/{votable_id}")
+def remove_vote(
+    votable_type: str,
+    votable_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Remove a vote from a file or folder"""
+    existing_vote = get_vote(
+        db, 
+        current_user.userid, 
+        votable_type, 
+        votable_id
+    )
+    
+    if not existing_vote:
+        raise HTTPException(
+            status_code=404,
+            detail="Vote not found"
+        )
+    
+    delete_vote(db, existing_vote)
+    update_votable_counts(db, votable_type, votable_id)
+    return {"message": "Vote removed successfully"}
+
+
+@app.get("/votes/{votable_type}/{votable_id}/stats", response_model=VoteStats)
+def get_vote_statistics(
+    votable_type: str,
+    votable_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Get voting statistics for a file or folder"""
+    if votable_type not in ["file", "folder"]:
+        raise HTTPException(
+            status_code=400, 
+            detail="votable_type must be 'file' or 'folder'"
+        )
+    
+    stats = get_vote_stats(
+        db, 
+        votable_type, 
+        votable_id,
+        user_id=current_user.userid
+    )
+    return stats
+
+
+@app.get("/votes/me")
+def get_my_votes(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    skip: int = 0,
+    limit: int = 100
+):
+    """Get current user's voting history"""
+    votes = get_user_votes(db, current_user.userid, skip, limit)
+    
+    return {
+        "votes": [
+            {
+                "id": v.id,
+                "votable_type": v.votable_type,
+                "votable_id": v.votable_id,
+                "vote_value": v.vote_value,
+                "created_at": v.created_at
+            }
+            for v in votes
+        ]
+    }
